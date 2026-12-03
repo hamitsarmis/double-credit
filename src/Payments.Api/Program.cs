@@ -1,14 +1,25 @@
 using Microsoft.EntityFrameworkCore;
 using Payments.Core;
 using Payments.Core.Data;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddPaymentsTelemetry("api", tracing: t => t.AddAspNetCoreInstrumentation());
 
 builder.Services.AddDbContext<LedgerDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Ledger")
         ?? throw new InvalidOperationException("ConnectionStrings:Ledger is not set")));
 
 var app = builder.Build();
+
+// The Api owns the schema: it applies pending EF migrations before it starts listening, and
+// it is not "ready" until that is done. Ledger and Producer never create tables.
+if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
+}
 
 // Balance is derived, never stored: the sum of the account's credit rows.
 app.MapGet("/accounts/{id}/balance", async (string id, LedgerDbContext db, CancellationToken ct) =>

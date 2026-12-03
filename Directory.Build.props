@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <!-- The Azure SDK's OpenTelemetry tracing for messaging is still opt-in. Without this
+         switch the Service Bus client emits no spans, so producer and consumer do not link. -->
+    <RuntimeHostConfigurationOption Include="Azure.Experimental.EnableActivitySource" Value="true" />
+  </ItemGroup>
+</Project>

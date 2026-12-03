@@ -24,7 +24,7 @@ public sealed class LedgerWorker(
             // hands the same message to another replica. That is how we provoke the bug.
             MaxAutoLockRenewalDuration = TimeSpan.Zero,
 
-            MaxConcurrentCalls = 1,
+            MaxConcurrentCalls = options.Value.MaxConcurrentCalls,
         });
 
         processor.ProcessMessageAsync += args => OnMessageAsync(args, stoppingToken);
@@ -53,12 +53,12 @@ public sealed class LedgerWorker(
         await using var scope = scopes.CreateAsyncScope();
         var handler = scope.ServiceProvider.GetRequiredService<IPaymentHandler>();
 
-        // Deliberately stoppingToken and not args.CancellationToken. The SDK cancels the latter
-        // when it notices the lock is lost, which would politely stop a slow handler before it
-        // writes. Real handlers in the wild often ignore that token; so do we, to show the bug.
-        // TODO(phase 1): confirm this behaviour against the emulator.
+        // The handler is not told that its lock expired. The SDK does offer a signal for that
+        // (the args.MessageLockLostAsync event), but nothing forces a handler to listen, and a
+        // handler that is in the middle of a database write could not act on it anyway.
         var outcome = await handler.HandleAsync(message.MessageId, payment, stoppingToken);
 
+        LedgerMetrics.Record(outcome, options.Value.Handler);
         log.LogInformation("{Outcome}: message={MessageId} payment={PaymentId} delivery={DeliveryCount}",
             outcome, message.MessageId, payment.PaymentId, message.DeliveryCount);
 

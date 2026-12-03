@@ -1,10 +1,13 @@
 using Azure.Messaging.ServiceBus;
 using Microsoft.EntityFrameworkCore;
+using Payments.Core;
 using Payments.Core.Data;
 using Payments.Core.Handlers;
 using Payments.Ledger;
 
 var builder = Host.CreateApplicationBuilder(args);
+
+builder.AddPaymentsTelemetry("ledger", meters: LedgerMetrics.MeterName);
 
 var ledger = builder.Configuration.GetSection("Ledger").Get<LedgerOptions>() ?? new LedgerOptions();
 builder.Services.Configure<LedgerOptions>(builder.Configuration.GetSection("Ledger"));

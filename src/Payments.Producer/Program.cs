@@ -9,6 +9,8 @@ using Payments.Producer;
 
 var builder = Host.CreateApplicationBuilder(args);
 
+builder.AddPaymentsTelemetry("producer");
+
 var options = builder.Configuration.GetSection("Producer").Get<ProducerOptions>() ?? new ProducerOptions();
 var mode = options.ParsedMode;
 
@@ -17,6 +19,9 @@ builder.Services.AddDbContext<LedgerDbContext>(o =>
         ?? throw new InvalidOperationException("ConnectionStrings:Ledger is not set")));
 
 using var host = builder.Build();
+// Started (not Run) so the OpenTelemetry providers exist; they are created by a hosted service.
+// StopAsync at the end flushes the last spans before the process exits.
+await host.StartAsync();
 var log = host.Services.GetRequiredService<ILogger<Program>>();
 
 var payments = Enumerable.Range(0, options.Count)
@@ -67,3 +72,5 @@ foreach (var payment in payments)
 }
 
 log.LogInformation("Sent {Payments} payments as {Messages} messages (mode={Mode})", payments.Count, messagesSent, mode);
+
+await host.StopAsync();

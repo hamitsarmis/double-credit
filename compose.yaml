@@ -1,0 +1,95 @@
+# The whole system on one machine. Start with `make up`, or run an experiment script.
+name: double-credit
+
+x-app-environment: &app-environment
+  ConnectionStrings__Ledger: "Server=sql;Database=ledger;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+  # The emulator's connection string is fixed and public (the key is literally SAS_KEY_VALUE).
+  # UseDevelopmentEmulator=true tells the SDK to talk plain AMQP on 5672 instead of TLS.
+  ConnectionStrings__ServiceBus: "Endpoint=sb://servicebus-emulator;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+
+services:
+  # One SQL Server for two tenants: our `ledger` database, and the emulator's own internal
+  # databases (the emulator stores its queues in SQL). They only share the container.
+  sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: ${ACCEPT_EULA}
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'select 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    volumes:
+      - sql-data:/var/opt/mssql
+
+  servicebus-emulator:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+    environment:
+      ACCEPT_EULA: ${ACCEPT_EULA}
+      SQL_SERVER: sql
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+    volumes:
+      # Queues are declared here, not created at run time. LockDuration lives in this file.
+      - ./local/servicebus-emulator.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+    ports:
+      - "127.0.0.1:5300:5300"   # health endpoint, used by the experiment scripts
+    depends_on:
+      sql:
+        condition: service_healthy
+
+  # Standalone Aspire dashboard: receives OTLP on 18889, shows it on 18888.
+  dashboard:
+    image: mcr.microsoft.com/aspire/dashboard:latest
+    environment:
+      # No login token and no OTLP API key. Fine on localhost, never beyond it.
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:18888:18888"
+
+  api:
+    build:
+      context: .
+      args:
+        PROJECT: Payments.Api
+    environment:
+      <<: *app-environment
+      Database__MigrateOnStartup: "true"
+    ports:
+      - "127.0.0.1:${API_PORT:-18080}:8080"   # override with API_PORT if 18080 is taken
+    depends_on:
+      sql:
+        condition: service_healthy
+
+  ledger:
+    build:
+      context: .
+      args:
+        PROJECT: Payments.Ledger
+    environment:
+      <<: *app-environment
+      Ledger__Handler: ${LEDGER_HANDLER:-Naive}
+      Ledger__ProcessingDelaySeconds: ${LEDGER_DELAY_SECONDS:-15}
+    deploy:
+      replicas: 3
+    depends_on:
+      sql:
+        condition: service_healthy
+      servicebus-emulator:
+        condition: service_started
+
+  # Not started by `up`. Run once per experiment: docker compose run --rm producer
+  producer:
+    profiles: ["tools"]
+    build:
+      context: .
+      args:
+        PROJECT: Payments.Producer
+    environment:
+      <<: *app-environment
+      Producer__Mode: ${PRODUCER_MODE:-normal}
+      Producer__Count: ${PRODUCER_COUNT:-10}
+
+volumes:
+  sql-data:

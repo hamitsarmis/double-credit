@@ -2,8 +2,8 @@
 
 An idempotent payment consumer on Azure Kubernetes Service: one payment, two credits, and the fix.
 
-> **Status: phase 0 of 4.** The handlers and their tests exist. Nothing runs on a queue or a
-> cluster yet. Sections marked _TODO_ are filled in from real output as the phases complete.
+> **Status: phase 1 of 4.** The system runs locally on Docker Compose and experiment 1 shows the
+> bug. Nothing runs on a cluster yet. Sections marked _TODO_ are filled in from real output as the phases complete.
 
 ## The bug
 
@@ -51,13 +51,16 @@ _TODO: per day running and stopped, from the bill or the pricing calculator, wit
 
 ## Run it locally
 
-Today (phase 0), with the .NET 10 SDK and Docker running:
+Needs Docker with Compose, and `curl`. The .NET SDK is only needed for `make test`.
 
 ```sh
-make test
+cp .env.example .env      # then edit it: accept the licences, choose a local SQL password
+make exp-01               # builds, starts everything, runs experiment 1, prints /verify
+make down                 # stop and delete the local data
 ```
 
-_TODO: the three commands for the full local system once phase 1 is done._
+While it is up: the Api is on <http://localhost:18080/verify> and the telemetry dashboard on
+<http://localhost:18888>. Run `make` to list every target.
 
 ## How this was built
 

@@ -30,7 +30,7 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
         var database = new TestDatabase(connectionString);
         await using var db = database.NewContext();
-        await db.Database.EnsureCreatedAsync();
+        await db.Database.MigrateAsync(); // the same migrations the Api applies
         return database;
     }
 }
