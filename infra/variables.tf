@@ -42,3 +42,9 @@ variable "kubernetes_namespace" {
   default     = "double-credit"
   description = "Namespace of the workloads. Part of the federated credential's subject."
 }
+
+variable "sql_location" {
+  type        = string
+  default     = null
+  description = "Region for Azure SQL only. Some regions refuse new SQL customers; set this to one that accepts them. Defaults to var.location."
+}

@@ -12,6 +12,12 @@ resource "azurerm_kubernetes_cluster" "this" {
     node_count      = 1
     vm_size         = var.node_vm_size
     os_disk_size_gb = 32
+
+    # Azure applies this default itself. Stating it keeps `terraform plan` quiet;
+    # without it every plan would propose to remove the setting.
+    upgrade_settings {
+      max_surge = "10%"
+    }
   }
 
   # We size the node pool ourselves; no automatic node provisioning.

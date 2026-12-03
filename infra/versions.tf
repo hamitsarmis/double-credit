@@ -24,7 +24,14 @@ terraform {
 }
 
 provider "azurerm" {
-  features {}
+  features {
+    resource_group {
+      # `terraform destroy` deletes the resource group even if it still holds something
+      # Terraform does not know about (for example the leftover of a failed creation).
+      # For this project that is the point: after `make down`, nothing is left.
+      prevent_deletion_if_contains_resources = false
+    }
+  }
   subscription_id = var.subscription_id
 
   # Since azurerm 5 nothing is registered automatically. These are the Azure resource

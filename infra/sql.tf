@@ -7,8 +7,10 @@ resource "random_password" "sql_admin" {
 }
 
 resource "azurerm_mssql_server" "this" {
-  name                         = "sql-${local.unique_name}"
-  location                     = azurerm_resource_group.this.location
+  name = "sql-${local.unique_name}"
+  # Azure SQL may be closed to new customers in a region where everything else is open
+  # ("RequestDisallowedByAzure ... not accepting new customers"), so it can live elsewhere.
+  location                     = coalesce(var.sql_location, var.location)
   resource_group_name          = azurerm_resource_group.this.name
   version                      = "12.0"
   administrator_login          = "ledgeradmin"
@@ -38,7 +40,7 @@ resource "azapi_resource" "ledger_database" {
   type      = "Microsoft.Sql/servers/databases@2023-08-01"
   name      = "ledger"
   parent_id = azurerm_mssql_server.this.id
-  location  = azurerm_resource_group.this.location
+  location  = azurerm_mssql_server.this.location
 
   body = {
     sku = {
