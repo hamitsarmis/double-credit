@@ -1,0 +1,7 @@
+# Kept out of base on purpose: applying base must not send payments. An experiment applies
+# this separately, once per run. A Job runs its pod to completion and does not restart it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: double-credit
+resources:
+  - job.yaml

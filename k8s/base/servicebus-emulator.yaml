@@ -1,0 +1,71 @@
+# Local stand-in for Azure Service Bus. The aks overlay removes it and points the apps at a
+# real namespace. It keeps its queues in SQL Server and forgets everything on restart.
+apiVersion: v1
+kind: Service
+metadata:
+  name: servicebus-emulator
+spec:
+  selector:
+    app: servicebus-emulator
+  ports:
+    - name: amqp
+      port: 5672
+    - name: http
+      port: 5300
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: servicebus-emulator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate         # never two emulators at once
+  selector:
+    matchLabels:
+      app: servicebus-emulator
+  template:
+    metadata:
+      labels:
+        app: servicebus-emulator
+    spec:
+      containers:
+        - name: emulator
+          image: mcr.microsoft.com/azure-messaging/servicebus-emulator:2.0.1
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: http
+              containerPort: 5300
+          env:
+            - name: SQL_SERVER
+              value: sql
+            - name: ACCEPT_EULA
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: ACCEPT_EULA }
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: MSSQL_SA_PASSWORD }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts:
+            - name: config
+              mountPath: /ServiceBus_Emulator/ConfigFiles/Config.json
+              subPath: Config.json
+              readOnly: true
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: amqp }
+            periodSeconds: 20
+            failureThreshold: 6
+      volumes:
+        - name: config
+          configMap:
+            name: servicebus-emulator-config

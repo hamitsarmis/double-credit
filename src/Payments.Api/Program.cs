@@ -5,7 +5,9 @@ using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.AddPaymentsTelemetry("api", tracing: t => t.AddAspNetCoreInstrumentation());
+builder.AddPaymentsTelemetry("api", tracing: t => t.AddAspNetCoreInstrumentation(
+    // Probes hit /healthz every few seconds; they are not worth a trace each.
+    o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/healthz")));
 
 builder.Services.AddDbContext<LedgerDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Ledger")
@@ -18,7 +20,21 @@ var app = builder.Build();
 if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<LedgerDbContext>().Database.MigrateAsync();
+    var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+
+    // SQL Server may still be starting (always true on a fresh cluster). Wait for it here
+    // rather than crash and let the orchestrator restart us with a growing back-off.
+    for (var attempt = 1; ; attempt++)
+    {
+        try { await db.Database.MigrateAsync(); break; }
+        // EF wraps the SqlException in an InvalidOperationException ("likely due to a transient
+        // failure"), so look at the root cause rather than the outer type.
+        catch (Exception ex) when (attempt < 40 && ex.GetBaseException() is Microsoft.Data.SqlClient.SqlException)
+        {
+            app.Logger.LogWarning("Database not reachable yet (attempt {Attempt}): {Message}", attempt, ex.GetBaseException().Message);
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+    }
 }
 
 // Balance is derived, never stored: the sum of the account's credit rows.

@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ledger-config
+data:
+  # The experiment scripts patch Ledger__Handler and then restart the Deployment:
+  # environment variables are read once, when the container starts.
+  Ledger__Handler: Naive                    # Naive | IdempotentByMessageId | IdempotentByPaymentId
+  Ledger__ProcessingDelaySeconds: "15"      # queue LockDuration is 10 s
+  Ledger__DelayFirstDeliveryOnly: "true"
+  Ledger__MaxConcurrentCalls: "10"
+  Ledger__QueueName: payments
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+---
+# No Service: nothing calls a ledger pod. It pulls its work from the queue.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ledger
+  template:
+    metadata:
+      labels:
+        app: ledger
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      # On delete or rollout the pod gets SIGTERM and this long to finish before SIGKILL.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: ledger
+          image: payments-ledger   # placeholder; set by the overlay
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ledger-config
+          env:
+            - name: ConnectionStrings__Ledger
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: ConnectionStrings__Ledger }
+            - name: ConnectionStrings__ServiceBus
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: ConnectionStrings__ServiceBus }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+          startupProbe:
+            httpGet: { path: /healthz/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          # readiness: true once the Service Bus processor is running. No traffic depends on
+          # it, but a rolling update does: an old pod is only removed after a new one is ready.
+          readinessProbe:
+            httpGet: { path: /healthz/ready, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz/live, port: http }
+            periodSeconds: 10
+            failureThreshold: 3

@@ -1,0 +1,46 @@
+# The kind cluster on this machine.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Real image names for the placeholders in base. These are the images `docker compose build`
+# produces; `make kind-load` copies them into the kind node (there is no registry locally).
+images:
+  - name: payments-api
+    newName: double-credit-api
+    newTag: local
+  - name: payments-ledger
+    newName: double-credit-ledger
+    newTag: local
+
+# The Secret is generated from secrets.env, which is git-ignored (`make k8s-secrets` writes it).
+# No hash suffix, so the separately applied producer Job can refer to it by a fixed name.
+secretGenerator:
+  - name: app-secrets
+    namespace: double-credit
+    envs:
+      - secrets.env
+generatorOptions:
+  disableNameSuffixHash: true
+
+# Reach the Api and the dashboard from this machine: NodePort on the node, which
+# k8s/kind-cluster.yaml publishes on localhost:28080 and localhost:28888.
+patches:
+  - target: { kind: Service, name: api }
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080
+  - target: { kind: Service, name: dashboard }
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30088

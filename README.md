@@ -2,8 +2,9 @@
 
 An idempotent payment consumer on Azure Kubernetes Service: one payment, two credits, and the fix.
 
-> **Status: phase 1 of 4.** The system runs locally on Docker Compose and experiment 1 shows the
-> bug. Nothing runs on a cluster yet. Sections marked _TODO_ are filled in from real output as the phases complete.
+> **Status: phase 2 of 4.** The system runs on Docker Compose and on a local Kubernetes (kind)
+> cluster, and all five experiments give the expected result there
+> ([raw output](experiments/results/kind.md)). Azure is next. Sections marked _TODO_ are filled in from real output as the phases complete.
 
 ## The bug
 
@@ -59,7 +60,10 @@ make exp-01               # builds, starts everything, runs experiment 1, prints
 make down                 # stop and delete the local data
 ```
 
-While it is up: the Api is on <http://localhost:18080/verify> and the telemetry dashboard on
+On local Kubernetes instead (needs `kind` and `kubectl`): `make kind-up`, then `make exp-k8s`
+for all five experiments, and `make kind-down` to delete the cluster.
+
+While the Compose stack is up: the Api is on <http://localhost:18080/verify> and the telemetry dashboard on
 <http://localhost:18888>. Run `make` to list every target.
 
 ## How this was built

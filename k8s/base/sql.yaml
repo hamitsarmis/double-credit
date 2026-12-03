@@ -1,0 +1,91 @@
+# SQL Server. A StatefulSet, not a Deployment, because it has identity and data:
+# the pod is always sql-0 and it always gets the same PersistentVolumeClaim back.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sql
+spec:
+  clusterIP: None        # headless: DNS name "sql" resolves straight to the pod
+  selector:
+    app: sql
+  ports:
+    - name: tds
+      port: 1433
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: sql
+spec:
+  serviceName: sql
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sql
+  template:
+    metadata:
+      labels:
+        app: sql
+    spec:
+      securityContext:
+        fsGroup: 10001     # the image runs as user mssql (10001); lets it write to the volume
+      # A fresh volume belongs to root, and SQL Server (user 10001) exits at once if it cannot
+      # write to its data directory. fsGroup does not help on kind: its volumes are plain
+      # directories on the node, which Kubernetes does not re-own. So fix the owner first.
+      # An init container runs to completion before the main container starts.
+      initContainers:
+        - name: volume-owner
+          image: mcr.microsoft.com/mssql/server:2022-latest   # already on the node; has chown
+          command: ["chown", "-R", "10001:0", "/var/opt/mssql"]
+          securityContext:
+            runAsUser: 0
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/mssql
+      containers:
+        - name: sql
+          image: mcr.microsoft.com/mssql/server:2022-latest
+          ports:
+            - name: tds
+              containerPort: 1433
+          env:
+            - name: ACCEPT_EULA
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: ACCEPT_EULA }
+            - name: MSSQL_SA_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: MSSQL_SA_PASSWORD }
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { cpu: "2", memory: 2Gi }
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/mssql
+          # startup: gives a cold start up to 150 s before the other probes begin.
+          startupProbe:
+            tcpSocket: { port: tds }
+            periodSeconds: 5
+            failureThreshold: 30
+          # readiness: can it actually answer a query?
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'select 1' -b -o /dev/null"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # liveness: is the port open? Deliberately weaker than readiness: a busy database
+          # should be taken out of rotation, not killed.
+          livenessProbe:
+            tcpSocket: { port: tds }
+            periodSeconds: 20
+            failureThreshold: 6
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

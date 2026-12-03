@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: producer
+spec:
+  backoffLimit: 0                 # never retry: a second run would send a second batch
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: producer
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: producer
+          image: payments-producer   # placeholder; set by the overlay
+          envFrom:
+            - configMapRef:
+                name: producer-config
+          env:
+            - name: ConnectionStrings__Ledger
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: ConnectionStrings__Ledger }
+            - name: ConnectionStrings__ServiceBus
+              valueFrom:
+                secretKeyRef: { name: app-secrets, key: ConnectionStrings__ServiceBus }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false

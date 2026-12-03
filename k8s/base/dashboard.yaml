@@ -1,0 +1,49 @@
+# Standalone Aspire dashboard: receives OpenTelemetry on 18889, shows it on 18888.
+# Local only. On AKS the telemetry goes to Application Insights instead.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard
+spec:
+  selector:
+    app: dashboard
+  ports:
+    - name: ui
+      port: 18888
+    - name: otlp
+      port: 18889
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dashboard
+  template:
+    metadata:
+      labels:
+        app: dashboard
+    spec:
+      containers:
+        - name: dashboard
+          image: mcr.microsoft.com/aspire/dashboard:latest
+          ports:
+            - name: ui
+              containerPort: 18888
+            - name: otlp
+              containerPort: 18889
+          env:
+            - name: ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS
+              value: "true"
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          readinessProbe:
+            tcpSocket: { port: ui }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: ui }
+            periodSeconds: 20

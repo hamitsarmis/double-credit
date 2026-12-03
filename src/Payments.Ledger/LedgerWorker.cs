@@ -9,6 +9,7 @@ public sealed class LedgerWorker(
     ServiceBusClient client,
     IServiceScopeFactory scopes,
     IOptions<LedgerOptions> options,
+    LedgerHealth health,
     ILogger<LedgerWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -34,12 +35,18 @@ public sealed class LedgerWorker(
             return Task.CompletedTask;
         };
 
-        log.LogInformation("Ledger started: handler={Handler}, delay={Delay}s, queue={Queue}",
-            options.Value.Handler, options.Value.ProcessingDelaySeconds, options.Value.QueueName);
+        log.LogInformation("Ledger started: handler={Handler}, delay={Delay}s (first delivery only: {FirstOnly}), queue={Queue}",
+            options.Value.Handler, options.Value.ProcessingDelaySeconds, options.Value.DelayFirstDeliveryOnly, options.Value.QueueName);
 
         await processor.StartProcessingAsync(stoppingToken);
+        health.Processing = true;
         try { await Task.Delay(Timeout.Infinite, stoppingToken); }
         catch (OperationCanceledException) { /* shutting down */ }
+
+        // SIGTERM lands here. stoppingToken is already cancelled, so handlers that are still in
+        // their delay throw, and the processor abandons those messages: the broker redelivers
+        // them to another replica at once instead of after the lock times out.
+        health.Processing = false;
         await processor.StopProcessingAsync(CancellationToken.None);
     }
 
@@ -51,6 +58,7 @@ public sealed class LedgerWorker(
 
         // One scope per delivery: its own DbContext, its own connection, its own unit of work.
         await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<DeliveryInfo>().DeliveryCount = message.DeliveryCount;
         var handler = scope.ServiceProvider.GetRequiredService<IPaymentHandler>();
 
         // The handler is not told that its lock expired. The SDK does offer a signal for that

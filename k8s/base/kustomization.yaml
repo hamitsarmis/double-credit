@@ -1,0 +1,23 @@
+# Everything that is the same on every cluster. An overlay adds what differs:
+# image names, the Secret, how the Api is exposed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: double-credit
+
+resources:
+  - namespace.yaml
+  - sql.yaml
+  - servicebus-emulator.yaml
+  - dashboard.yaml
+  - api.yaml
+  - ledger.yaml
+  - producer-config.yaml
+
+# Generated ConfigMap: kustomize appends a hash of the content to the name and rewrites the
+# reference in the Deployment. Change Config.json and the pod template changes too, so the
+# emulator is rolled automatically. (Compare with the hand-written ConfigMaps, which are not.)
+configMapGenerator:
+  - name: servicebus-emulator-config
+    files:
+      - servicebus-emulator/Config.json
