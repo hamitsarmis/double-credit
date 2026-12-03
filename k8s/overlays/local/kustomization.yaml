@@ -4,6 +4,7 @@ kind: Kustomization
 
 resources:
   - ../../base
+  - infra
 
 # Real image names for the placeholders in base. These are the images `docker compose build`
 # produces; `make kind-load` copies them into the kind node (there is no registry locally).
@@ -25,9 +26,42 @@ secretGenerator:
 generatorOptions:
   disableNameSuffixHash: true
 
-# Reach the Api and the dashboard from this machine: NodePort on the node, which
-# k8s/kind-cluster.yaml publishes on localhost:28080 and localhost:28888.
 patches:
+  # Telemetry goes to the in-cluster dashboard.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: api-config
+      data:
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: ledger-config
+      data:
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: producer-config
+      data:
+        OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+
+  # Service Bus is the emulator, reached with its (public, fixed) connection string.
+  - target: { kind: Deployment, name: ledger }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: ConnectionStrings__ServiceBus
+          valueFrom:
+            secretKeyRef: { name: app-secrets, key: ConnectionStrings__ServiceBus }
+
+  # Reach the Api and the dashboard from this machine: NodePort on the node, which
+  # k8s/kind-cluster.yaml publishes on localhost:28080 and localhost:28888.
   - target: { kind: Service, name: api }
     patch: |-
       - op: add

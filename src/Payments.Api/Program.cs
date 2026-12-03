@@ -51,6 +51,19 @@ app.MapGet("/accounts/{id}/balance", async (string id, LedgerDbContext db, Cance
 
 app.MapGet("/verify", (LedgerDbContext db, CancellationToken ct) => LedgerVerifier.VerifyAsync(db, ct));
 
+// Experiments only, off unless Admin:EnableReset=true. On Azure the database outlives the
+// pods, so "clean start" cannot be "delete the volume"; this empties the three tables instead.
+if (app.Configuration.GetValue("Admin:EnableReset", false))
+{
+    app.MapPost("/admin/reset", async (LedgerDbContext db, CancellationToken ct) =>
+    {
+        await db.Credits.ExecuteDeleteAsync(ct);
+        await db.Processed.ExecuteDeleteAsync(ct);
+        await db.SentPayments.ExecuteDeleteAsync(ct);
+        return Results.NoContent();
+    });
+}
+
 // Liveness: "the process is not stuck". It must not depend on the database, or a database
 // outage would make Kubernetes restart perfectly healthy pods.
 app.MapGet("/healthz/live", () => Results.Ok());

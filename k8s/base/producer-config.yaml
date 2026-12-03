@@ -7,4 +7,3 @@ data:
   Producer__Mode: normal      # normal | duplicate-same-message-id | duplicate-new-message-id
   Producer__Count: "10"
   Producer__QueueName: payments
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889

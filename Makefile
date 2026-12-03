@@ -20,20 +20,20 @@ clean: ## Remove build output
 	dotnet clean
 
 # ---- Phase 1: Docker Compose (needs a .env file, see .env.example) ----
-.PHONY: up down logs exp-01
+.PHONY: compose-up compose-down compose-logs exp-01
 
-up: ## Start the local system (SQL Server, Service Bus emulator, dashboard, api, 3 ledgers)
+compose-up: ## Start the local system (SQL Server, Service Bus emulator, dashboard, api, 3 ledgers)
 	docker compose up --detach --build
 	@echo "Api:       http://localhost:18080/verify"
 	@echo "Dashboard: http://localhost:18888"
 
-down: ## Stop the local system and delete its data
+compose-down: ## Stop the local system and delete its data
 	docker compose --profile tools down --volumes --remove-orphans
 
-logs: ## Follow the ledger replicas' logs
+compose-logs: ## Follow the ledger replicas' logs
 	docker compose logs --follow ledger
 
-exp-01: ## Experiment 1: naive handler, expect consistent=false
+exp-01: ## Experiment 1 on Docker Compose: naive handler, expect consistent=false
 	./experiments/01-naive.sh
 
 # ---- Phase 2: local Kubernetes with kind ----
@@ -66,3 +66,38 @@ kind-down: ## Delete the kind cluster and everything in it
 
 exp-k8s: ## Run experiments 1-5 on the kind cluster, one after the other
 	@for s in experiments/kind/0*.sh; do ./$$s || exit 1; echo; done
+
+# ---- Phase 3: Azure (needs infra/terraform.tfvars, see infra/example.tfvars) ----
+.PHONY: up down aks-config aks-credentials aks-push aks-deploy aks-stop aks-start
+
+TF := terraform -chdir=infra
+AKS_CONTEXT := aks-doublecredit
+tf-out = $(shell $(TF) output -raw $(1))
+
+up: ## Create everything in Azure, push images, deploy. COSTS MONEY until `make down`
+	$(TF) init
+	$(TF) apply
+	$(MAKE) aks-credentials aks-push aks-deploy
+
+down: ## Destroy everything in Azure (terraform destroy)
+	$(TF) destroy
+
+aks-config: ## Write the git-ignored env files for the aks overlay from Terraform outputs
+	./scripts/aks-config.sh
+
+aks-credentials: ## Add the AKS cluster to ~/.kube/config as context aks-doublecredit
+	az aks get-credentials --resource-group $(call tf-out,resource_group) --name $(call tf-out,aks_name) --context $(AKS_CONTEXT) --overwrite-existing
+
+aks-push: aks-config ## Build the images and push them to the registry, tagged with the git commit
+	docker compose --profile tools build
+	az acr login --name $(call tf-out,acr_name)
+	./scripts/aks-push.sh
+
+aks-deploy: aks-config ## Apply the aks overlay
+	kubectl --context $(AKS_CONTEXT) apply -k k8s/overlays/aks
+
+aks-stop: ## Stop the cluster: no node charge while stopped (disks and registry still bill)
+	az aks stop --resource-group $(call tf-out,resource_group) --name $(call tf-out,aks_name)
+
+aks-start: ## Start a stopped cluster
+	az aks start --resource-group $(call tf-out,resource_group) --name $(call tf-out,aks_name)

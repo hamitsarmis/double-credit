@@ -33,7 +33,7 @@ services:
     volumes:
       # Queues are declared here, not created at run time. LockDuration lives in this file.
       # The same file is used by the Kubernetes manifests.
-      - ./k8s/base/servicebus-emulator/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+      - ./k8s/overlays/local/infra/servicebus-emulator/Config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
     ports:
       - "127.0.0.1:5300:5300"   # health endpoint, used by the experiment scripts
     depends_on:

@@ -6,3 +6,12 @@ images:
   - name: payments-producer
     newName: double-credit-producer
     newTag: local
+patches:
+  - target: { kind: Job, name: producer }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: ConnectionStrings__ServiceBus
+          valueFrom:
+            secretKeyRef: { name: app-secrets, key: ConnectionStrings__ServiceBus }

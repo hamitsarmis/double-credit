@@ -10,7 +10,6 @@ data:
   Ledger__DelayFirstDeliveryOnly: "true"
   Ledger__MaxConcurrentCalls: "10"
   Ledger__QueueName: payments
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
 ---
 # No Service: nothing calls a ledger pod. It pulls its work from the queue.
 apiVersion: apps/v1
@@ -27,6 +26,7 @@ spec:
       labels:
         app: ledger
     spec:
+      serviceAccountName: ledger
       securityContext:
         runAsNonRoot: true
       # On delete or rollout the pod gets SIGTERM and this long to finish before SIGKILL.
@@ -44,9 +44,8 @@ spec:
             - name: ConnectionStrings__Ledger
               valueFrom:
                 secretKeyRef: { name: app-secrets, key: ConnectionStrings__Ledger }
-            - name: ConnectionStrings__ServiceBus
-              valueFrom:
-                secretKeyRef: { name: app-secrets, key: ConnectionStrings__ServiceBus }
+            # How to reach Service Bus differs per cluster, so the overlay adds it:
+            # a connection string locally, a namespace name (no secret) on AKS.
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }

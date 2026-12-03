@@ -1,7 +1,10 @@
+using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
@@ -10,9 +13,10 @@ namespace Payments.Core;
 public static class Telemetry
 {
     /// <summary>
-    /// Sends logs, traces and metrics over OTLP, but only when OTEL_EXPORTER_OTLP_ENDPOINT is
-    /// set. Locally that points at the Aspire dashboard; unset (tests, plain `dotnet run`)
-    /// means no exporter at all.
+    /// The same logs, traces and metrics go to whichever destination is configured:
+    ///   OTEL_EXPORTER_OTLP_ENDPOINT            -> OTLP (locally: the Aspire dashboard)
+    ///   APPLICATIONINSIGHTS_CONNECTION_STRING  -> Azure Monitor / Application Insights
+    /// Neither set (tests, plain `dotnet run`) means no telemetry is exported.
     /// </summary>
     public static void AddPaymentsTelemetry(
         this IHostApplicationBuilder builder,
@@ -20,16 +24,19 @@ public static class Telemetry
         Action<TracerProviderBuilder>? tracing = null,
         params string[] meters)
     {
-        if (string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+        var otlp = !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+        var azureMonitor = !string.IsNullOrWhiteSpace(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]);
+        if (!otlp && !azureMonitor)
             return;
 
         builder.Logging.AddOpenTelemetry(o =>
         {
             o.IncludeFormattedMessage = true;
             o.IncludeScopes = true;
+            if (azureMonitor) o.AddAzureMonitorLogExporter();
         });
 
-        builder.Services.AddOpenTelemetry()
+        var otel = builder.Services.AddOpenTelemetry()
             // service.instance.id = the container/pod host name, so three replicas show as three.
             .ConfigureResource(r => r.AddService(serviceName, serviceInstanceId: Environment.MachineName))
             .WithTracing(t =>
@@ -38,8 +45,14 @@ public static class Telemetry
                 // The SDK carries the trace context inside the message, which is what joins them.
                 t.AddSource("Azure.Messaging.ServiceBus.*");
                 tracing?.Invoke(t);
+                if (azureMonitor) t.AddAzureMonitorTraceExporter();
             })
-            .WithMetrics(m => m.AddMeter(meters))
-            .UseOtlpExporter();
+            .WithMetrics(m =>
+            {
+                m.AddMeter(meters);
+                if (azureMonitor) m.AddAzureMonitorMetricExporter();
+            });
+
+        if (otlp) otel.UseOtlpExporter();
     }
 }

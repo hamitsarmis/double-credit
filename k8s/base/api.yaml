@@ -5,7 +5,6 @@ metadata:
 data:
   # A double underscore in an environment variable is a ':' in .NET configuration.
   Database__MigrateOnStartup: "true"
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
 ---
 apiVersion: v1
 kind: Service
@@ -33,6 +32,7 @@ spec:
       labels:
         app: api
     spec:
+      serviceAccountName: api
       securityContext:
         runAsNonRoot: true
       containers:

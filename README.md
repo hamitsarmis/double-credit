@@ -57,7 +57,7 @@ Needs Docker with Compose, and `curl`. The .NET SDK is only needed for `make tes
 ```sh
 cp .env.example .env      # then edit it: accept the licences, choose a local SQL password
 make exp-01               # builds, starts everything, runs experiment 1, prints /verify
-make down                 # stop and delete the local data
+make compose-down         # stop and delete the local data
 ```
 
 On local Kubernetes instead (needs `kind` and `kubectl`): `make kind-up`, then `make exp-k8s`

@@ -11,6 +11,7 @@ spec:
         app: producer
     spec:
       restartPolicy: Never
+      serviceAccountName: producer
       securityContext:
         runAsNonRoot: true
       containers:
@@ -23,9 +24,6 @@ spec:
             - name: ConnectionStrings__Ledger
               valueFrom:
                 secretKeyRef: { name: app-secrets, key: ConnectionStrings__Ledger }
-            - name: ConnectionStrings__ServiceBus
-              valueFrom:
-                secretKeyRef: { name: app-secrets, key: ConnectionStrings__ServiceBus }
           resources:
             requests: { cpu: 50m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }

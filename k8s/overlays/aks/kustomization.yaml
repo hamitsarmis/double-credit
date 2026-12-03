@@ -1,0 +1,78 @@
+# Azure Kubernetes Service. No SQL Server, emulator or dashboard pods here: those are
+# Azure SQL Database, a Service Bus namespace and Application Insights (see infra/).
+#
+# Two git-ignored files hold the values that only exist after `terraform apply`.
+# `make aks-config` writes both:
+#   azure.env    not secret: image references, the workload identity's client id, the namespace
+#   secrets.env  secret: the SQL connection string and the Application Insights connection string
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: azure-env
+    namespace: double-credit
+    envs:
+      - azure.env
+secretGenerator:
+  - name: app-secrets
+    namespace: double-credit
+    envs:
+      - secrets.env
+generatorOptions:
+  disableNameSuffixHash: true
+
+patches:
+  - target: { kind: Deployment, name: api|ledger }
+    patch: |-
+      # Workload identity, the Kubernetes side (1 of 2): this label asks the AKS webhook to
+      # mount a signed service-account token into the pod and set AZURE_CLIENT_ID,
+      # AZURE_TENANT_ID and AZURE_FEDERATED_TOKEN_FILE. DefaultAzureCredential picks those up.
+      - op: add
+        path: /spec/template/metadata/labels/azure.workload.identity~1use
+        value: "true"
+      # A namespace NAME, not a connection string. There is no Service Bus secret on AKS.
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: ServiceBus__FullyQualifiedNamespace
+          valueFrom:
+            configMapKeyRef: { name: azure-env, key: SERVICEBUS_FQDN }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: APPLICATIONINSIGHTS_CONNECTION_STRING
+          valueFrom:
+            secretKeyRef: { name: app-secrets, key: APPLICATIONINSIGHTS_CONNECTION_STRING }
+
+  # The database outlives the pods here, so experiments reset it through the Api.
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: api-config
+      data:
+        Admin__EnableReset: "true"
+
+# Copy values from the generated ConfigMap into fields that cannot read a ConfigMap themselves.
+replacements:
+  # Workload identity, the Kubernetes side (2 of 2): which Azure identity each service
+  # account stands for. The client id is a name, not a credential.
+  - source: { kind: ConfigMap, name: azure-env, fieldPath: data.AZURE_CLIENT_ID }
+    targets:
+      - select: { kind: ServiceAccount }
+        fieldPaths:
+          - metadata.annotations.[azure.workload.identity/client-id]
+        options: { create: true }
+  - source: { kind: ConfigMap, name: azure-env, fieldPath: data.API_IMAGE }
+    targets:
+      - select: { kind: Deployment, name: api }
+        fieldPaths:
+          - spec.template.spec.containers.[name=api].image
+  - source: { kind: ConfigMap, name: azure-env, fieldPath: data.LEDGER_IMAGE }
+    targets:
+      - select: { kind: Deployment, name: ledger }
+        fieldPaths:
+          - spec.template.spec.containers.[name=ledger].image

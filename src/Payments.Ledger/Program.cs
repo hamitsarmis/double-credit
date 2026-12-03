@@ -1,4 +1,3 @@
-using Azure.Messaging.ServiceBus;
 using Microsoft.EntityFrameworkCore;
 using Payments.Core;
 using Payments.Core.Data;
@@ -16,10 +15,8 @@ builder.Services.AddDbContext<LedgerDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Ledger")
         ?? throw new InvalidOperationException("ConnectionStrings:Ledger is not set")));
 
-// Connection string for now (local emulator). Phase 3 adds the passwordless path.
-builder.Services.AddSingleton(_ => new ServiceBusClient(
-    builder.Configuration.GetConnectionString("ServiceBus")
-        ?? throw new InvalidOperationException("ConnectionStrings:ServiceBus is not set")));
+// Passwordless on Azure, connection string for the local emulator.
+builder.Services.AddSingleton(_ => ServiceBusClientFactory.Create(builder.Configuration));
 
 builder.Services.AddPaymentHandler(ledger.Handler);
 

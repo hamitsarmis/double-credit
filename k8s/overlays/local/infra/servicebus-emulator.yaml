@@ -1,5 +1,4 @@
-# Local stand-in for Azure Service Bus. The aks overlay removes it and points the apps at a
-# real namespace. It keeps its queues in SQL Server and forgets everything on restart.
+# Local stand-in for Azure Service Bus (on AKS the apps talk to a real namespace). It keeps its queues in SQL Server and forgets everything on restart.
 apiVersion: v1
 kind: Service
 metadata:

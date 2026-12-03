@@ -43,9 +43,7 @@ await using (var scope = host.Services.CreateAsyncScope())
     await db.SaveChangesAsync();
 }
 
-await using var client = new ServiceBusClient(
-    builder.Configuration.GetConnectionString("ServiceBus")
-        ?? throw new InvalidOperationException("ConnectionStrings:ServiceBus is not set"));
+await using var client = ServiceBusClientFactory.Create(builder.Configuration);
 await using var sender = client.CreateSender(options.QueueName);
 
 var messagesSent = 0;

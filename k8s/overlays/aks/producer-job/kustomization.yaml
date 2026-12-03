@@ -1,0 +1,37 @@
+# azure.env here is a copy of ../azure.env (kustomize may not read files outside its own
+# directory). `make aks-config` writes both.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../../jobs/producer
+configMapGenerator:
+  - name: azure-env
+    namespace: double-credit
+    envs:
+      - azure.env
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  - target: { kind: Job, name: producer }
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/labels/azure.workload.identity~1use
+        value: "true"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: ServiceBus__FullyQualifiedNamespace
+          valueFrom:
+            configMapKeyRef: { name: azure-env, key: SERVICEBUS_FQDN }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: APPLICATIONINSIGHTS_CONNECTION_STRING
+          valueFrom:
+            secretKeyRef: { name: app-secrets, key: APPLICATIONINSIGHTS_CONNECTION_STRING }
+replacements:
+  - source: { kind: ConfigMap, name: azure-env, fieldPath: data.PRODUCER_IMAGE }
+    targets:
+      - select: { kind: Job, name: producer }
+        fieldPaths:
+          - spec.template.spec.containers.[name=producer].image

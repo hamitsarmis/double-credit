@@ -503,3 +503,7 @@ crash.log
 kubeconfig
 *.kubeconfig
 k8s/overlays/*/secrets.env
+
+# Generated from Terraform outputs by `make aks-config`
+k8s/overlays/aks/azure.env
+k8s/overlays/aks/producer-job/azure.env

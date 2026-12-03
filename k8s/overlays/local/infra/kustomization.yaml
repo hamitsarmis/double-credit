@@ -1,0 +1,19 @@
+# What Azure provides as managed services, run as pods for the local cluster:
+# SQL Server, the Service Bus emulator and a telemetry dashboard.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: double-credit
+
+resources:
+  - sql.yaml
+  - servicebus-emulator.yaml
+  - dashboard.yaml
+
+# Generated ConfigMap: kustomize appends a hash of the content to the name and rewrites the
+# reference in the Deployment. Change Config.json and the pod template changes too, so the
+# emulator is rolled automatically. (Compare with the hand-written ConfigMaps, which are not.)
+configMapGenerator:
+  - name: servicebus-emulator-config
+    files:
+      - servicebus-emulator/Config.json
