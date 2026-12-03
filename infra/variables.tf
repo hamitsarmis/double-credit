@@ -33,7 +33,7 @@ variable "name" {
 
 variable "node_vm_size" {
   type        = string
-  default     = "Standard_B2s_v2"
+  default     = "Standard_B2als_v2"
   description = "VM size of the single AKS node. AKS needs at least 2 vCPU and 4 GB for a system pool."
 }
 
